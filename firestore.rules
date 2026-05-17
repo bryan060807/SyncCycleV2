@@ -1,0 +1,387 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 0.1 Primitives
+    function isSignedIn() { return request.auth != null; }
+    function isAdmin() { return false; } // App has no admin feature specified
+    function isVerified() { return isSignedIn(); }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function sizeVal(val) { return val is string || val is list ? val.size() : 0; }
+
+    // Helpers for couple membership
+    function isCoupleMember(coupleId) {
+      return isSignedIn() &&
+        coupleId is string && coupleId != "" &&
+        exists(/databases/$(database)/documents/couples/$(coupleId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/couples/$(coupleId)).data.memberIds;
+    }
+    
+    // --- User Profile ---
+    function isValidUser(data) {
+      return data.keys().size() >= 6 &&
+             data.keys().hasAll(['id', 'email', 'currentSignal', 'onboardingComplete', 'createdAt', 'updatedAt']) &&
+             data.id == request.auth.uid &&
+             data.email is string && data.email.size() <= 255 &&
+             data.currentSignal in ['green', 'yellow', 'red', 'none'] &&
+             data.onboardingComplete is bool &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.get('displayName', '') is string &&
+             data.get('photoURL', '') is string &&
+             data.get('coupleId', '') is string &&
+             data.get('partnerId', '') is string &&
+             data.get('sparkleIntensity', 30) is number &&
+             (data.get('defaultShareLevel', 'partner') in ['private', 'partner', 'therapist']);
+    }
+
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (userId == request.auth.uid || (resource != null && isCoupleMember(resource.data.get('coupleId', ''))));
+      allow list: if isVerified() && isSignedIn() && (resource != null && resource.data.get('coupleId', '') == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('coupleId', ''));
+      allow create: if isVerified() && isValidId(userId) && userId == request.auth.uid &&
+                    isValidUser(incoming()) && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && userId == request.auth.uid &&
+                    isValidUser(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time &&
+                    incoming().id == existing().id &&
+                    incoming().email == existing().email &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'currentSignal', 'coupleId', 'partnerId', 'onboardingComplete', 'defaultShareLevel', 'sparkleIntensity', 'updatedAt']);
+    }
+
+    // --- Private Crisis Plan ---
+    function isValidCrisisPlan(data) {
+      return data.keys().hasAll(['sharePartnerSummary', 'updatedAt']) &&
+             data.sharePartnerSummary is bool &&
+             data.updatedAt is timestamp &&
+             data.get('warningSigns', '') is string && data.get('warningSigns', '').size() <= 2000 &&
+             data.get('triggers', '') is string && data.get('triggers', '').size() <= 2000 &&
+             data.get('groundingSteps', '') is string && data.get('groundingSteps', '').size() <= 2000 &&
+             data.get('copingStrategies', '') is string && data.get('copingStrategies', '').size() <= 2000 &&
+             data.get('partnerDos', '') is string && data.get('partnerDos', '').size() <= 2000 &&
+             data.get('partnerDonts', '') is string && data.get('partnerDonts', '').size() <= 2000 &&
+             data.get('safeWord', '') is string && data.get('safeWord', '').size() <= 100 &&
+             data.get('emergencyText', '') is string && data.get('emergencyText', '').size() <= 1000;
+    }
+
+    match /users/{userId}/crisisPlan/{planId} {
+      allow get: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+      allow list: if isVerified() && isValidId(userId) && userId == request.auth.uid;
+      allow create, update: if isVerified() && isValidId(userId) && userId == request.auth.uid &&
+                            isValidCrisisPlan(incoming()) && incoming().updatedAt == request.time;
+    }
+
+    // --- Private Checkins ---
+    function isValidCheckIn(data) {
+      return data.keys().hasAll(['userId', 'intensity', 'shareLevel', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.intensity is number &&
+             data.shareLevel in ['private', 'partner'] &&
+             data.createdAt is timestamp &&
+             data.get('coupleId', '') is string &&
+             data.get('emotion', '') is string && data.get('emotion', '').size() <= 255 &&
+             data.get('trigger', '') is string && data.get('trigger', '').size() <= 1000 &&
+             data.get('bodyCue', '') is string && data.get('bodyCue', '').size() <= 1000 &&
+             data.get('need', '') is string && data.get('need', '').size() <= 1000 &&
+             data.get('privateNote', '') is string && data.get('privateNote', '').size() <= 2000 &&
+             data.get('recommendedSkill', '') is string &&
+             data.get('aiSummary', '') is string;
+    }
+
+    match /users/{userId}/checkins/{checkinId} {
+      allow get: if isVerified() && isValidId(userId) && (userId == request.auth.uid || (existing().shareLevel == 'partner' && isCoupleMember(existing().coupleId)));
+      allow list: if isVerified() && isValidId(userId) && (userId == request.auth.uid || (existing().shareLevel == 'partner' && isCoupleMember(existing().coupleId)));
+      allow create: if isVerified() && isValidId(userId) && userId == request.auth.uid &&
+                    isValidCheckIn(incoming()) && incoming().createdAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && userId == request.auth.uid &&
+                    isValidCheckIn(incoming()) && incoming().createdAt == existing().createdAt &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['shareLevel']);
+    }
+
+    // --- Partner Invites ---
+    function isValidInvite(data) {
+      return data.keys().hasAll(['senderId', 'senderEmail', 'receiverEmail', 'status', 'createdAt']) &&
+             data.senderId == request.auth.uid &&
+             data.senderEmail is string && data.senderEmail.size() <= 255 &&
+             data.receiverEmail is string && data.receiverEmail.size() <= 255 &&
+             data.status in ['pending', 'accepted', 'rejected'] &&
+             data.createdAt is timestamp &&
+             data.get('coupleId', '') is string &&
+             data.get('respondedAt', 0) is number;
+    }
+
+    match /partnerInvites/{inviteId} {
+      allow get, list: if isVerified() && (existing().senderId == request.auth.uid || existing().receiverEmail == request.auth.token.email);
+      allow create: if isVerified() && isValidInvite(incoming()) && incoming().createdAt == request.time && incoming().status == 'pending';
+      allow update: if isVerified() && (existing().senderId == request.auth.uid || existing().receiverEmail == request.auth.token.email) &&
+                    incoming().createdAt == existing().createdAt &&
+                    (
+                      (request.auth.uid == existing().senderId && incoming().diff(existing()).affectedKeys().hasOnly(['status'])) ||
+                      (request.auth.token.email == existing().receiverEmail && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'coupleId', 'respondedAt']) && incoming().respondedAt == request.time)
+                    );
+    }
+
+    // --- Couples ---
+    function isValidCouple(data) {
+      return data.keys().hasAll(['id', 'memberIds', 'createdAt', 'updatedAt']) &&
+             data.id is string &&
+             data.memberIds is list && data.memberIds.size() == 2 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.get('activePauseCycleId', '') is string &&
+             data.get('connectionRhythm', '') is string &&
+             data.get('currentRhythmStreak', 0) is number &&
+             data.get('lastActivityAt', 0) is number &&
+             data.get('safetyAgreement', '') is string;
+    }
+
+    match /couples/{coupleId} {
+      allow get: if isVerified() && isCoupleMember(coupleId);
+      allow list: if isVerified() && request.auth.uid in existing().memberIds;
+      allow create: if isVerified() && isValidCouple(incoming()) && request.auth.uid in incoming().memberIds && incoming().createdAt == request.time;
+      allow update: if isVerified() && isCoupleMember(coupleId) &&
+                    isValidCouple(incoming()) &&
+                    incoming().id == existing().id &&
+                    incoming().memberIds == existing().memberIds &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['activePauseCycleId', 'connectionRhythm', 'currentRhythmStreak', 'lastActivityAt', 'safetyAgreement', 'updatedAt']);
+    }
+
+    // --- Timeline ---
+    function isValidTimelineEvent(data) {
+      return data.keys().hasAll(['title', 'date', 'type', 'createdBy', 'createdAt']) &&
+             data.title is string && data.title.size() <= 200 &&
+             data.date is string &&
+             data.type in ['anniversary', 'birthday', 'first_date', 'therapy_milestone', 'recovery_win', 'memory'] &&
+             data.createdBy == request.auth.uid &&
+             data.createdAt is timestamp &&
+             data.get('description', '') is string && data.get('description', '').size() <= 2000;
+    }
+
+    match /couples/{coupleId}/timeline/{eventId} {
+      allow get, list: if isVerified() && isCoupleMember(coupleId);
+      allow create: if isVerified() && isCoupleMember(coupleId) && isValidTimelineEvent(incoming()) && incoming().createdAt == request.time;
+      allow update: if isVerified() && isCoupleMember(coupleId) && isValidTimelineEvent(incoming()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'date', 'type', 'description']);
+      allow delete: if isVerified() && isCoupleMember(coupleId);
+    }
+
+    // --- Signals ---
+    function isValidSignal(data) {
+      return data.keys().hasAll(['userId', 'status', 'shareNote', 'updatedAt']) &&
+             data.userId is string &&
+             data.status in ['green', 'yellow', 'red', 'none'] &&
+             data.shareNote is bool &&
+             data.updatedAt is timestamp &&
+             data.get('note', '') is string && data.get('note', '').size() <= 2000;
+    }
+
+    match /couples/{coupleId}/signals/{userId} {
+      allow get, list: if isVerified() && isCoupleMember(coupleId);
+      allow create: if isVerified() && isCoupleMember(coupleId) && userId == request.auth.uid &&
+                    isValidSignal(incoming()) && incoming().userId == request.auth.uid && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isCoupleMember(coupleId) && userId == request.auth.uid &&
+                    isValidSignal(incoming()) && incoming().userId == existing().userId &&
+                    incoming().updatedAt == request.time &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'shareNote', 'updatedAt']);
+    }
+
+    // --- Pause Cycles ---
+    function isValidPauseCycle(data) {
+      return data.keys().hasAll(['startedBy', 'status', 'timeoutMinutes', 'reconnectAt', 'createdAt', 'updatedAt']) &&
+             data.startedBy is string && data.startedBy == request.auth.uid &&
+             data.status in ['active', 'reconnected'] &&
+             data.timeoutMinutes is number &&
+             data.reconnectAt is number &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.get('reason', '') is string && data.get('reason', '').size() <= 2000 &&
+             data.get('requesterSignal', '') is string &&
+             data.get('reassuranceStatement', '') is string &&
+             data.get('partnerRequest', '') is string;
+    }
+
+    match /couples/{coupleId}/pauseCycles/{pauseId} {
+      allow get, list: if isVerified() && isCoupleMember(coupleId);
+      allow create: if isVerified() && isCoupleMember(coupleId) &&
+                    isValidPauseCycle(incoming()) && incoming().createdAt == request.time;
+      allow update: if isVerified() && isCoupleMember(coupleId) &&
+                    isValidPauseCycle(incoming()) && incoming().createdAt == existing().createdAt &&
+                    incoming().startedBy == existing().startedBy &&
+                    incoming().updatedAt == request.time &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reconnectAt', 'updatedAt']);
+    }
+
+    // --- Repairs ---
+    function isValidRepair(data) {
+      return data.keys().hasAll(['createdBy', 'shareWithPartner', 'createdAt']) &&
+             data.createdBy == request.auth.uid &&
+             data.shareWithPartner is bool &&
+             data.createdAt is timestamp &&
+             data.get('pauseCycleId', '') is string &&
+             data.get('conflictTopic', '') is string && data.get('conflictTopic', '').size() <= 2000 &&
+             data.get('felt', '') is string && data.get('felt', '').size() <= 2000 &&
+             data.get('needed', '') is string && data.get('needed', '').size() <= 2000 &&
+             data.get('owned', '') is string && data.get('owned', '').size() <= 2000 &&
+             data.get('nextStep', '') is string && data.get('nextStep', '').size() <= 2000 &&
+             data.get('aiReframe', '') is string;
+    }
+
+    match /couples/{coupleId}/repairs/{repairId} {
+      allow get, list: if isVerified() && isCoupleMember(coupleId) && (existing().createdBy == request.auth.uid || existing().shareWithPartner == true);
+      allow create: if isVerified() && isCoupleMember(coupleId) &&
+                    isValidRepair(incoming()) && incoming().createdAt == request.time;
+      allow update: if isVerified() && isCoupleMember(coupleId) && existing().createdBy == request.auth.uid &&
+                    isValidRepair(incoming()) && incoming().createdAt == existing().createdAt &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['shareWithPartner', 'aiReframe', 'conflictTopic', 'felt', 'needed', 'owned', 'nextStep']);
+    }
+
+    // --- Prompt Library ---
+    match /promptLibrary/{promptId} {
+      allow read: if isVerified();
+      allow write: if false; // Only admin/backend
+    }
+
+    // --- Daily Prompts & Answers ---
+    function isValidDailyPrompt(data) {
+      return data.keys().hasAll(['dateKey', 'promptId', 'category', 'status', 'assignedAt']) &&
+             data.dateKey is string && data.promptId is string && data.category is string &&
+             data.status in ['assigned', 'revealed'] &&
+             data.assignedAt is timestamp &&
+             data.get('revealedAt', 0) is number;
+    }
+
+    match /couples/{coupleId}/dailyPrompts/{dateKey} {
+      allow get, list: if isVerified() && isCoupleMember(coupleId);
+      allow create: if isVerified() && isCoupleMember(coupleId) && isValidDailyPrompt(incoming()) && incoming().assignedAt == request.time;
+      allow update: if isVerified() && isCoupleMember(coupleId) && isValidDailyPrompt(incoming()) &&
+                    incoming().assignedAt == existing().assignedAt &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revealedAt']);
+      
+      function isValidPromptAnswer(data) {
+        return data.keys().hasAll(['userId', 'answer', 'visibility', 'createdAt', 'editedAt']) &&
+               data.userId == request.auth.uid &&
+               data.answer is string && data.answer.size() <= 5000 &&
+               data.visibility in ['hidden', 'shared'] &&
+               data.createdAt is timestamp && data.editedAt is timestamp;
+      }
+
+      match /answers/{userId} {
+         allow get, list: if isVerified() && isCoupleMember(coupleId) && (existing().visibility == 'shared' || existing().userId == request.auth.uid);
+         allow create: if isVerified() && isCoupleMember(coupleId) && userId == request.auth.uid &&
+                       isValidPromptAnswer(incoming()) && incoming().createdAt == request.time && incoming().editedAt == request.time;
+         allow update: if isVerified() && isCoupleMember(coupleId) && userId == request.auth.uid &&
+                       isValidPromptAnswer(incoming()) && incoming().createdAt == existing().createdAt && incoming().editedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['answer', 'visibility', 'editedAt']);
+      }
+    }
+
+    // --- Journeys ---
+    match /journeyLibrary/{journeyId} {
+      allow read: if isVerified();
+      allow write: if false;
+    }
+
+    function isValidJourneyRun(data) {
+      return data.keys().hasAll(['journeyId', 'status', 'currentCardIndex', 'startedBy', 'createdAt']) &&
+             data.journeyId is string &&
+             data.status in ['in_progress', 'completed'] &&
+             data.currentCardIndex is number &&
+             data.startedBy == request.auth.uid &&
+             data.createdAt is timestamp &&
+             data.get('completedAt', 0) is number;
+    }
+
+    match /couples/{coupleId}/journeys/{journeyRunId} {
+      allow get, list: if isVerified() && isCoupleMember(coupleId);
+      allow create: if isVerified() && isCoupleMember(coupleId) && isValidJourneyRun(incoming()) && incoming().createdAt == request.time;
+      allow update: if isVerified() && isCoupleMember(coupleId) && isValidJourneyRun(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentCardIndex', 'completedAt']);
+    }
+
+    // --- Messages ---
+    function isValidMessage(data) {
+      return data.keys().hasAll(['senderId', 'text', 'createdAt']) &&
+             data.senderId == request.auth.uid &&
+             data.text is string && data.text.size() <= 5000 &&
+             data.createdAt is timestamp &&
+             data.get('aiAssisted', false) is bool &&
+             data.get('flaggedAsEscalating', false) is bool;
+    }
+
+    match /couples/{coupleId}/messages/{messageId} {
+      allow get, list: if isVerified() && isCoupleMember(coupleId);
+      allow create: if isVerified() && isCoupleMember(coupleId) && isValidMessage(incoming()) && incoming().createdAt == request.time;
+    }
+    
+    // --- Quiz ---
+    function isValidQuizRun(data) {
+      return data.keys().hasAll(['title', 'questions', 'status', 'createdAt']) &&
+             data.status in ['pending', 'completed'] &&
+             data.createdAt is timestamp &&
+             data.title is string &&
+             data.questions is list && data.questions.size() <= 20;
+    }
+
+    match /couples/{coupleId}/quizRuns/{quizRunId} {
+      allow get, list: if isVerified() && isCoupleMember(coupleId);
+      allow create: if isVerified() && isCoupleMember(coupleId) && isValidQuizRun(incoming()) && incoming().createdAt == request.time;
+      allow update: if isVerified() && isCoupleMember(coupleId) && isValidQuizRun(incoming()) &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      
+      function isValidQuizAnswer(data) {
+        return data.keys().hasAll(['userId', 'answers', 'createdAt']) &&
+               data.userId == request.auth.uid &&
+               data.answers is list && data.answers.size() <= 20 &&
+               data.createdAt is timestamp;
+      }
+      match /answers/{userId} {
+        allow get, list: if isVerified() && isCoupleMember(coupleId);
+        allow create: if isVerified() && isCoupleMember(coupleId) && userId == request.auth.uid &&
+                      isValidQuizAnswer(incoming()) && incoming().createdAt == request.time;
+        allow update: if isVerified() && isCoupleMember(coupleId) && userId == request.auth.uid &&
+                      isValidQuizAnswer(incoming()) && incoming().createdAt == existing().createdAt &&
+                      incoming().diff(existing()).affectedKeys().hasOnly(['answers']);
+      }
+    }
+    // --- Daily Responses (New) ---
+    function isValidDailyResponse(data) {
+      return data.keys().hasAll(['userId', 'coupleId', 'question', 'answer', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.coupleId is string &&
+             data.question is string &&
+             data.answer is string && data.answer.size() <= 2000 &&
+             data.createdAt is timestamp;
+    }
+
+    match /daily_responses/{responseId} {
+      allow create: if isVerified() && isValidDailyResponse(incoming()) && incoming().createdAt == request.time;
+      allow read: if isVerified() && (resource.data.userId == request.auth.uid || isCoupleMember(resource.data.coupleId));
+    }
+
+    // --- Feedback ---
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['userId', 'content', 'type', 'status', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.content is string && data.content.size() <= 2000 &&
+             data.type in ['bug', 'feature', 'general'] &&
+             data.status in ['open', 'closed', 'in_progress'] &&
+             data.createdAt is timestamp;
+    }
+
+    match /feedback/{feedbackId} {
+      allow create: if isVerified() && isValidFeedback(incoming()) && incoming().createdAt == request.time;
+      allow read: if isVerified() && existing().userId == request.auth.uid;
+      allow update: if false; // Only admin can update
+    }
+  }
+}

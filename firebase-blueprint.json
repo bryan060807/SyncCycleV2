@@ -1,0 +1,373 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "currentSignal": { "type": "string", "enum": ["green", "yellow", "red", "none"] },
+        "coupleId": { "type": "string" },
+        "partnerId": { "type": "string" },
+        "onboardingComplete": { "type": "boolean" },
+        "defaultShareLevel": { "type": "string", "enum": ["private", "partner", "therapist"] },
+        "sparkleIntensity": { "type": "number" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "email", "currentSignal", "onboardingComplete", "createdAt", "updatedAt"]
+    },
+    "PartnerInvite": {
+      "title": "Partner Invite",
+      "description": "Invitation linking one user to another.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderEmail": { "type": "string" },
+        "receiverEmail": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "coupleId": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "respondedAt": { "type": "number" }
+      },
+      "required": ["senderId", "senderEmail", "receiverEmail", "status", "createdAt"]
+    },
+    "Couple": {
+      "title": "Couple",
+      "description": "Represents the paired relationship between two users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "memberIds": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "activePauseCycleId": { "type": "string" },
+        "connectionRhythm": { "type": "string" },
+        "safetyAgreement": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "memberIds", "createdAt", "updatedAt"]
+    },
+    "Signal": {
+      "title": "Signal",
+      "description": "The current traffic light signal for a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "status": { "type": "string", "enum": ["green", "yellow", "red", "none"] },
+        "note": { "type": "string" },
+        "shareNote": { "type": "boolean" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["userId", "status", "shareNote", "updatedAt"]
+    },
+    "Prompt": {
+      "title": "Prompt Library Item",
+      "description": "A daily prompt to be sent to couples.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "question": { "type": "string" },
+        "category": { "type": "string" },
+        "intensity": { "type": "string" },
+        "signalSafe": { "type": "string", "enum": ["green", "all"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "title", "question", "category", "intensity", "signalSafe", "createdAt"]
+    },
+    "DailyPrompt": {
+      "title": "Daily Prompt Assignment",
+      "description": "An assignment of a specific prompt to a couple on a given date.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string" },
+        "promptId": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string", "enum": ["assigned", "revealed"] },
+        "assignedAt": { "type": "number" },
+        "revealedAt": { "type": "number" }
+      },
+      "required": ["dateKey", "promptId", "category", "status", "assignedAt"]
+    },
+    "PromptAnswer": {
+      "title": "Daily Prompt Answer",
+      "description": "A user's answer to a daily prompt.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "answer": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["hidden", "shared"] },
+        "createdAt": { "type": "number" },
+        "editedAt": { "type": "number" }
+      },
+      "required": ["userId", "answer", "visibility", "createdAt", "editedAt"]
+    },
+    "CheckIn": {
+      "title": "Emotion Checkin",
+      "description": "A user's private or shared emotional check-in.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "coupleId": { "type": "string" },
+        "intensity": { "type": "number" },
+        "emotion": { "type": "string" },
+        "trigger": { "type": "string" },
+        "bodyCue": { "type": "string" },
+        "need": { "type": "string" },
+        "privateNote": { "type": "string" },
+        "shareLevel": { "type": "string", "enum": ["private", "partner"] },
+        "recommendedSkill": { "type": "string" },
+        "aiSummary": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "intensity", "shareLevel", "createdAt"]
+    },
+    "PauseCycle": {
+      "title": "Pause Cycle",
+      "description": "A temporary pause requested by a user.",
+      "type": "object",
+      "properties": {
+        "startedBy": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "reconnected"] },
+        "reason": { "type": "string" },
+        "requesterSignal": { "type": "string" },
+        "timeoutMinutes": { "type": "number" },
+        "reconnectAt": { "type": "number" },
+        "reassuranceStatement": { "type": "string" },
+        "partnerRequest": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["startedBy", "status", "timeoutMinutes", "reconnectAt", "createdAt", "updatedAt"]
+    },
+    "Repair": {
+      "title": "Repair Flow",
+      "description": "A structured post-conflict repair logged by a user.",
+      "type": "object",
+      "properties": {
+        "pauseCycleId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "conflictTopic": { "type": "string" },
+        "felt": { "type": "string" },
+        "needed": { "type": "string" },
+        "owned": { "type": "string" },
+        "nextStep": { "type": "string" },
+        "shareWithPartner": { "type": "boolean" },
+        "aiReframe": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["createdBy", "shareWithPartner", "createdAt"]
+    },
+    "Journey": {
+      "title": "Journey",
+      "description": "An education module template.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "estimatedDays": { "type": "number" },
+        "cards": { "type": "array", "items": { "type": "object" } }
+      },
+      "required": ["id", "title", "cards"]
+    },
+    "JourneyRun": {
+      "title": "Journey Run",
+      "description": "A couple's active progress in a journey.",
+      "type": "object",
+      "properties": {
+        "journeyId": { "type": "string" },
+        "status": { "type": "string", "enum": ["in_progress", "completed"] },
+        "currentCardIndex": { "type": "number" },
+        "startedBy": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "completedAt": { "type": "number" }
+      },
+      "required": ["journeyId", "status", "currentCardIndex", "startedBy", "createdAt"]
+    },
+    "QuizRun": {
+      "title": "Weekly Quiz Run",
+      "description": "An instance of a weekly quiz assigned to a couple.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "questions": { "type": "array", "items": { "type": "object" } },
+        "status": { "type": "string", "enum": ["pending", "completed"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["title", "questions", "status", "createdAt"]
+    },
+    "QuizAnswer": {
+      "title": "Quiz Answer",
+      "description": "A user's answered state for a quiz run.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "answers": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "answers", "createdAt"]
+    },
+    "Memory": {
+      "title": "Timeline Memory",
+      "description": "A memory added to a couple's timeline.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "note": { "type": "string" },
+        "date": { "type": "number" },
+        "type": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["title", "date", "type", "createdBy", "createdAt"]
+    },
+    "CrisisPlan": {
+      "title": "Crisis Plan",
+      "description": "A user's private crisis plan.",
+      "type": "object",
+      "properties": {
+        "warningSigns": { "type": "string" },
+        "triggers": { "type": "string" },
+        "groundingSteps": { "type": "string" },
+        "copingStrategies": { "type": "string" },
+        "partnerDos": { "type": "string" },
+        "partnerDonts": { "type": "string" },
+        "safeWord": { "type": "string" },
+        "primaryContact": { "type": "object" },
+        "secondaryContact": { "type": "object" },
+        "emergencyText": { "type": "string" },
+        "sharePartnerSummary": { "type": "boolean" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["sharePartnerSummary", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Chat message in a couple's chat.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "aiAssisted": { "type": "boolean" },
+        "flaggedAsEscalating": { "type": "boolean" }
+      },
+      "required": ["senderId", "text", "createdAt"]
+    },
+    "Feedback": {
+      "title": "Feedback",
+      "description": "User submitted feedback, feature requests, and bug reports.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "content": { "type": "string" },
+        "type": { "type": "string", "enum": ["bug", "feature", "general"] },
+        "status": { "type": "string", "enum": ["open", "closed", "in_progress"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "content", "type", "status", "createdAt"]
+    },
+    "DailyResponse": {
+      "title": "Daily Prompt Response",
+      "description": "User's live response to the daily prompt from the home feed.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "coupleId": { "type": "string" },
+        "question": { "type": "string" },
+        "answer": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["userId", "coupleId", "question", "answer", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/Feedback" },
+      "description": "Global collection for user feedback."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Public user profile information."
+    },
+    "/partnerInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/PartnerInvite" },
+      "description": "Invitations to become couples."
+    },
+    "/couples/{coupleId}": {
+      "schema": { "$ref": "#/entities/Couple" },
+      "description": "Data specifically for a paired couple."
+    },
+    "/couples/{coupleId}/signals/{userId}": {
+      "schema": { "$ref": "#/entities/Signal" },
+      "description": "The current signal information per user."
+    },
+    "/promptLibrary/{promptId}": {
+      "schema": { "$ref": "#/entities/Prompt" },
+      "description": "Template prompts for the app."
+    },
+    "/couples/{coupleId}/dailyPrompts/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyPrompt" },
+      "description": "The assigned prompt for the day."
+    },
+    "/couples/{coupleId}/dailyPrompts/{dateKey}/answers/{userId}": {
+      "schema": { "$ref": "#/entities/PromptAnswer" },
+      "description": "The answer from a member of the couple."
+    },
+    "/users/{userId}/checkins/{checkinId}": {
+      "schema": { "$ref": "#/entities/CheckIn" },
+      "description": "A log of emotion check-ins.",
+      "private": true
+    },
+    "/couples/{coupleId}/pauseCycles/{pauseId}": {
+      "schema": { "$ref": "#/entities/PauseCycle" },
+      "description": "Active and past pause cycles for a couple."
+    },
+    "/couples/{coupleId}/repairs/{repairId}": {
+      "schema": { "$ref": "#/entities/Repair" },
+      "description": "Repairs performed by a couple's member."
+    },
+    "/journeyLibrary/{journeyId}": {
+      "schema": { "$ref": "#/entities/Journey" },
+      "description": "All educational journey modules available globally."
+    },
+    "/couples/{coupleId}/journeys/{journeyRunId}": {
+      "schema": { "$ref": "#/entities/JourneyRun" },
+      "description": "The progress a couple has made on learning journeys."
+    },
+    "/couples/{coupleId}/quizRuns/{quizRunId}": {
+      "schema": { "$ref": "#/entities/QuizRun" },
+      "description": "Active or completed weekly quizzes."
+    },
+    "/couples/{coupleId}/quizRuns/{quizRunId}/answers/{userId}": {
+      "schema": { "$ref": "#/entities/QuizAnswer" },
+      "description": "Answers directly linked to a user for a running quiz."
+    },
+    "/couples/{coupleId}/timeline/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "Memories in the couple's relationship timeline."
+    },
+    "/users/{userId}/crisisPlan/main": {
+      "schema": { "$ref": "#/entities/CrisisPlan" },
+      "description": "Private crisis plan details. Only accessible by the creator.",
+      "private": true
+    },
+    "/couples/{coupleId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Sent messages with optionally AI-reframed flags."
+    },
+    "/daily_responses/{responseId}": {
+      "schema": { "$ref": "#/entities/DailyResponse" },
+      "description": "New collection for answering daily journey prompts directly."
+    }
+  }
+}
